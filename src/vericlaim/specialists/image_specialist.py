@@ -9,7 +9,6 @@ import xml.etree.ElementTree as ET
 from dataclasses import asdict
 from typing import Any, Literal
 
-import cairosvg
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -42,7 +41,9 @@ class VisionDamageExtraction(BaseModel):
 
 
 def _rasterize_svg_to_png(svg_bytes: bytes) -> bytes:
-    """Convert SVG XML bytes to PNG bytes using CairoSVG."""
+    """Convert SVG XML bytes to PNG bytes using CairoSVG (lazy import for Windows portability)."""
+    import cairosvg  # noqa: PLC0415
+
     return cairosvg.svg2png(bytestring=svg_bytes)  # type: ignore[no-any-return]
 
 

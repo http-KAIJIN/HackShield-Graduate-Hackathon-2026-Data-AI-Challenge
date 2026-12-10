@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import re
 import subprocess
 import tempfile
@@ -48,18 +49,32 @@ def _extract_pdf_text_with_ocr_fallback(path: Path) -> tuple[str, str, int]:
     if text:
         return text, "pypdf", page_count
 
-    # Scanned PDF OCR fallback using pre-installed pdftoppm + tesseract
+    # Scanned PDF OCR fallback: try pdftoppm + tesseract first, else embedded pypdf images
     with tempfile.TemporaryDirectory() as tmpdir:
         prefix = Path(tmpdir) / "page"
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", "150", str(path), str(prefix)],
-            check=True,
-            capture_output=True,
-        )
         ocr_chunks: list[str] = []
-        for png_path in sorted(Path(tmpdir).glob("page-*.png")):
-            with Image.open(png_path) as img:
-                ocr_chunks.append(pytesseract.image_to_string(img))
+        try:
+            try:
+                subprocess.run(
+                    ["pdftoppm", "-png", "-r", "150", str(path), str(prefix)],
+                    check=True,
+                    capture_output=True,
+                )
+                for png_path in sorted(Path(tmpdir).glob("page-*.png")):
+                    with Image.open(png_path) as img:
+                        ocr_chunks.append(pytesseract.image_to_string(img))
+            except FileNotFoundError:
+                # Windows-friendly fallback when Poppler (`pdftoppm`) is not on PATH
+                for page in reader.pages:
+                    for embedded_img in getattr(page, "images", []):
+                        with Image.open(io.BytesIO(embedded_img.data)) as img:
+                            ocr_chunks.append(pytesseract.image_to_string(img))
+        except pytesseract.TesseractNotFoundError as exc:
+            raise RuntimeError(
+                "Tesseract OCR introuvable dans le PATH "
+                "(installez Tesseract pour les PDF scannes uniquement)."
+            ) from exc
+
         return "\n".join(ocr_chunks).strip(), "tesseract_ocr", page_count
 
 

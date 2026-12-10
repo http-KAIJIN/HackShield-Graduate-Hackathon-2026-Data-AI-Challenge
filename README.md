@@ -80,6 +80,8 @@ Chaque equipe doit verifier la licence des jeux de donnees externes utilises et 
 
 ### Prerequis et installation (`uv`, Python 3.12)
 
+> **Utilisateurs Windows (erreur `4551` / `.venv` bloque / Python `3.14`) :** suivez le guide dedie [WINDOWS_SETUP.md](WINDOWS_SETUP.md) ou lancez directement `start_windows.bat` avec un interpreteur systeme signe Python `3.12`/`3.13`.
+
 ```bash
 cp .env.example .env
 uv python install 3.12
@@ -125,7 +127,7 @@ uv run vericlaim serve-api
 # (Optionnel legacy) Lancer l'ancien serveur Next.js sur http://127.0.0.1:3000
 # uv run vericlaim serve-ui
 
-# 6. Tests automatises et qualite de code (48 tests pytest + ruff + mypy)
+# 6. Tests automatises et qualite de code (pytest + ruff + mypy)
 uv run pytest
 uv run ruff check src tests scripts
 uv run mypy src

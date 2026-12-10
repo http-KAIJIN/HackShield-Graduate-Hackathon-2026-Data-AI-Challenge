@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import inspect
+import subprocess
+import sys
 from pathlib import Path
 
+import pytesseract
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
@@ -335,3 +339,89 @@ async def test_scaled_25_clause_rag_benchmark_metrics() -> None:
     assert rag_res["queries_evaluated"] >= 12
     assert rag_res["recall_at_4"] >= 0.90
     assert rag_res["precision_at_4"] > 0.30
+
+
+@pytest.mark.asyncio
+async def test_windows_lazy_cairosvg_missing_dll_safe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ImageDamageSpecialist must import and process SVGs offline without libcairo-2.dll."""
+    from vericlaim.specialists import image_specialist
+
+    monkeypatch.setitem(sys.modules, "cairosvg", None)
+    reloaded = importlib.reload(image_specialist)
+    svg_p = tmp_path / "damage.svg"
+    svg_p.write_text(
+        '<svg width="200" height="120" xmlns="http://www.w3.org/2000/svg">'
+        '<text x="10" y="20">dommage choc portiere avant gauche</text>'
+        '<rect x="10" y="30" width="80" height="40" fill="#dc4b4b"/></svg>',
+        encoding="utf-8",
+    )
+    bundle = ClaimBundle(
+        claim_id="CLM-WIN-SVG",
+        estimated_amount_eur=1200.0,
+        incident=IncidentInfo(date="2026-10-10", incident_type="collision"),
+        policy=PolicyInfo(policy_id="POL-W", coverage=["collision_damage"]),
+        attachments=[AttachmentRef(declared_type="image", path=svg_p, label="damage.svg")],
+    )
+    res = await reloaded.ImageDamageSpecialist(_offline_client()).extract(bundle)
+    assert not res.error_states
+    assert res.evidences[0].attributes["damage_detected"] is True
+
+
+@pytest.mark.asyncio
+async def test_windows_pdf_ocr_fallback_without_pdftoppm(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When pdftoppm is missing on Windows, extract embedded PDF images via pypdf."""
+    img_p = tmp_path / "scan_win.png"
+    im = Image.new("RGB", (1200, 420), "white")
+    draw = ImageDraw.Draw(im)
+    ttf = Path("/usr/share/fonts/TTF/DejaVuSans.ttf")
+    font = ImageFont.truetype(str(ttf), 34) if ttf.exists() else ImageFont.load_default(size=32)
+    for idx, line in enumerate(
+        (
+            "DEVIS GARAGE WINDOWS",
+            "Montant total TTC: 1850 EUR",
+            "Date du devis: 2026-10-12",
+        )
+    ):
+        draw.text((60, 50 + idx * 90), line, fill="black", font=font)
+    im.save(img_p)
+
+    pdf_p = tmp_path / "scanned_win.pdf"
+    c = canvas.Canvas(str(pdf_p))
+    c.drawImage(str(img_p), 30, 420, width=480, height=170)
+    c.save()
+
+    real_run = subprocess.run
+
+    def _no_pdftoppm(cmd: list[str], *args: object, **kwargs: object) -> object:
+        if cmd and cmd[0] == "pdftoppm":
+            raise FileNotFoundError("pdftoppm not installed")
+        return real_run(cmd, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(subprocess, "run", _no_pdftoppm)
+
+    bundle = ClaimBundle(
+        claim_id="CLM-WIN-OCR",
+        estimated_amount_eur=1850.0,
+        incident=IncidentInfo(date="2026-10-10", incident_type="collision"),
+        policy=PolicyInfo(policy_id="POL-W2", coverage=["collision_damage"]),
+        attachments=[AttachmentRef(declared_type="pdf", path=pdf_p, label="scanned_win.pdf")],
+    )
+    res = await DocumentSpecialist(_offline_client()).extract(bundle)
+    assert not res.error_states
+    by_id = {e.evidence_id: e for e in res.evidences}
+    assert by_id["ev-pdf-estimate-amount"].attributes["extraction_method"] == "tesseract_ocr"
+
+    # Also verify clear RuntimeError/EXTRACTION_FAILED when Tesseract binary is absent
+    def _no_tesseract(*_args: object, **_kwargs: object) -> str:
+        raise pytesseract.TesseractNotFoundError()
+
+    monkeypatch.setattr(pytesseract, "image_to_string", _no_tesseract)
+    err_res = await DocumentSpecialist(_offline_client()).extract(bundle)
+    assert ErrorState.EXTRACTION_FAILED in err_res.error_states
+    assert any("tesseract ocr introuvable" in n.lower() for n in err_res.notes)
