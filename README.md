@@ -4,6 +4,11 @@ VeriClaim est un prototype de tri et d'arbitrage de sinistres d'assurance. Le sy
 
 Ce depot est le kit de depart des equipes. Il contient le sujet, le perimetre recommande, les contrats d'echange, un dossier de demonstration et la grille d'evaluation.
 
+> **Livrables Team Nexora AI (`BRANCH_Nexora-Ai`) :**
+> - **Video de demonstration :** [Regarder la demo VeriClaim sur Google Drive](https://drive.google.com/file/d/1AE0M0Ed6Cj8JQWnHhTrH4cpUdHhsWehH/view?usp=sharing)
+> - **Rapport technique PDF :** [docs/VeriClaim_Nexora_AI_Hackathon_Report.pdf](docs/VeriClaim_Nexora_AI_Hackathon_Report.pdf)
+> - **Lancement Windows :** [WINDOWS_SETUP.md](WINDOWS_SETUP.md) / [`start_windows.bat`](start_windows.bat)
+
 ## Demarrage rapide
 
 1. Lire [BRIEF.md](BRIEF.md), puis choisir un niveau d'ambition.
